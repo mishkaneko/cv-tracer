@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CV Tracer — Application Tracker</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --panel: #ffffff;
+      --text: #334155;
+      --muted: #64748b;
+      --line: #e2e8f0;
+      --primary: #1a365d;
+      --accent: #2563eb;
+      --success: #15803d;
+      --danger: #b91c1c;
+      --warning: #b45309;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+    }
+
+    header {
+      background: var(--primary);
+      color: #fff;
+      padding: 20px 24px;
+    }
+
+    header h1 { margin: 0 0 4px; font-size: 24px; }
+    header p { margin: 0; color: #cbd5e1; }
+
+    main { max-width: 1200px; margin: 0 auto; padding: 24px; }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .stat, .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+
+    .stat { padding: 14px 16px; }
+    .stat .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+    .stat .value { font-size: 28px; font-weight: 700; color: var(--primary); margin-top: 4px; }
+
+    .panel { padding: 16px; margin-bottom: 20px; }
+    .panel h2 { margin: 0 0 12px; font-size: 16px; color: var(--primary); }
+
+    .pipeline {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chip {
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: #eff6ff;
+      color: var(--accent);
+      border: 1px solid #bfdbfe;
+      font-size: 12px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    th, td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      background: #f1f5f9;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      color: var(--muted);
+    }
+
+    tr:hover td { background: #f8fafc; cursor: pointer; }
+
+    .status {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: capitalize;
+    }
+
+    .status-applied { background: #dbeafe; color: #1d4ed8; }
+    .status-phone_screen { background: #fef3c7; color: #b45309; }
+    .status-interview { background: #ede9fe; color: #6d28d9; }
+    .status-offer { background: #dcfce7; color: #15803d; }
+    .status-rejected { background: #fee2e2; color: #b91c1c; }
+    .status-saved { background: #e2e8f0; color: #475569; }
+    .status-withdrawn { background: #f1f5f9; color: #64748b; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 1.2fr .8fr;
+      gap: 20px;
+    }
+
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .empty {
+      padding: 24px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin: 10px 0 4px;
+    }
+
+    input, select, textarea, button {
+      width: 100%;
+      font: inherit;
+    }
+
+    input, select, textarea {
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+    }
+
+    textarea { min-height: 80px; resize: vertical; }
+
+    button {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    button.secondary {
+      background: #e2e8f0;
+      color: var(--text);
+    }
+
+    button.danger {
+      background: #fee2e2;
+      color: var(--danger);
+    }
+
+    .detail-meta { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+    .detail-meta a { color: var(--accent); }
+
+    .timeline { list-style: none; padding: 0; margin: 0; }
+    .timeline li {
+      border-left: 3px solid #bfdbfe;
+      padding: 0 0 14px 12px;
+      margin-left: 6px;
+    }
+
+    .timeline .event-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-weight: 600;
+    }
+
+    .timeline .event-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .timeline .event-body { margin-top: 6px; white-space: pre-wrap; }
+
+    .section-title {
+      margin: 18px 0 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--primary);
+      text-transform: uppercase;
+      letter-spacing: .04em;
+    }
+
+    .actions { display: flex; gap: 8px; }
+    .actions button { width: auto; margin-top: 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>CV Tracer</h1>
+    <p>Track applications, interviews, and follow-ups from your bookmarklet workflow.</p>
+  </header>
+
+  <main>
+    <section class="stats" id="stats"></section>
+
+    <section class="panel">
+      <h2>Pipeline</h2>
+      <div class="pipeline" id="pipeline"></div>
+    </section>
+
+    <div class="layout">
+      <section class="panel">
+        <h2>Applications</h2>
+        <div id="applications-table"></div>
+      </section>
+
+      <section class="panel" id="detail-panel">
+        <h2>Application Detail</h2>
+        <div class="empty" id="detail-empty">Select an application to view or update it.</div>
+        <div id="detail-content" hidden></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const STATUS_LABELS = {
+      saved: "Saved",
+      applied: "Applied",
+      phone_screen: "Phone Screen",
+      interview: "Interview",
+      offer: "Offer",
+      rejected: "Rejected",
+      withdrawn: "Withdrawn",
+    };
+
+    const EVENT_LABELS = {
+      application_sent: "Application Sent",
+      phone_call: "Phone Call",
+      interview: "Interview",
+      email: "Email",
+      rejection: "Rejection",
+      offer: "Offer",
+      note: "Note",
+    };
+
+    let applications = [];
+    let selectedId = null;
+
+    async function api(path, options = {}) {
+      const response = await fetch(path, {
+        headers: { "Content-Type": "application/json" },
+        ...options,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.detail || "Request failed");
+      }
+      return data;
+    }
+
+    function formatDate(value) {
+      if (!value) return "—";
+      return value.slice(0, 10);
+    }
+
+    function renderStats(summary) {
+      const cards = [
+        ["Total", summary.total],
+        ["Applied", summary.status_counts.applied + summary.status_counts.saved],
+        ["Phone Screens", summary.phone_screen_count],
+        ["Interviews", summary.interview_count],
+        ["Offers", summary.offer_count],
+        ["Rejected", summary.rejected_count],
+        ["Interview Rate", `${Math.round(summary.interview_rate * 100)}%`],
+      ];
+
+      document.getElementById("stats").innerHTML = cards.map(([label, value]) => `
+        <div class="stat">
+          <div class="label">${label}</div>
+          <div class="value">${value}</div>
+        </div>
+      `).join("");
+    }
+
+    function renderPipeline(summary) {
+      document.getElementById("pipeline").innerHTML = Object.entries(summary.status_counts)
+        .filter(([, count]) => count > 0)
+        .map(([status, count]) => `<span class="chip">${STATUS_LABELS[status]} · ${count}</span>`)
+        .join("") || `<span class="empty">No applications yet. Use the bookmarklet to save your first job.</span>`;
+    }
+
+    function renderTable() {
+      const container = document.getElementById("applications-table");
+
+      if (!applications.length) {
+        container.innerHTML = `<div class="empty">No applications tracked yet.</div>`;
+        return;
+      }
+
+      container.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Applied</th>
+              <th>Company</th>
+              <th>Role</th>
+              <th>Status</th>
+              <th>Events</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${applications.map(app => `
+              <tr data-id="${app.id}" class="${app.id === selectedId ? "selected" : ""}">
+                <td>${formatDate(app.applied_at)}</td>
+                <td>${app.company || "—"}</td>
+                <td>${app.job_title}</td>
+                <td><span class="status status-${app.status}">${STATUS_LABELS[app.status]}</span></td>
+                <td>${app.event_count || 0}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+
+      container.querySelectorAll("tbody tr").forEach(row => {
+        row.addEventListener("click", () => selectApplication(row.dataset.id));
+      });
+    }
+
+    function renderDetail(app) {
+      document.getElementById("detail-empty").hidden = true;
+      const content = document.getElementById("detail-content");
+      content.hidden = false;
+
+      content.innerHTML = `
+        <div class="detail-meta">
+          Saved ${formatDate(app.created_at)} ·
+          <a href="${app.job_url}" target="_blank" rel="noopener">Open job page</a>
+        </div>
+
+        <label>Applied date</label>
+        <input id="field-applied-at" type="date" value="${formatDate(app.applied_at)}">
+
+        <label>Company</label>
+        <input id="field-company" type="text" value="${app.company || ""}">
+
+        <label>Job title</label>
+        <input id="field-title" type="text" value="${app.job_title}">
+
+        <label>Status</label>
+        <select id="field-status">
+          ${Object.entries(STATUS_LABELS).map(([value, label]) => `
+            <option value="${value}" ${app.status === value ? "selected" : ""}>${label}</option>
+          `).join("")}
+        </select>
+
+        <label>Notes</label>
+        <textarea id="field-notes">${app.notes || ""}</textarea>
+
+        <button id="save-application">Save changes</button>
+
+        <div class="section-title">Timeline</div>
+        <ul class="timeline">
+          ${(app.events || []).map(event => `
+            <li>
+              <div class="event-head">
+                <span>${EVENT_LABELS[event.event_type]}${event.title ? `: ${event.title}` : ""}</span>
+                <button class="danger secondary delete-event" data-event-id="${event.id}">Delete</button>
+              </div>
+              <div class="event-meta">${formatDate(event.event_date)}</div>
+              ${event.questions_asked ? `<div class="event-body"><strong>Questions:</strong>\n${event.questions_asked}</div>` : ""}
+              ${event.notes ? `<div class="event-body">${event.notes}</div>` : ""}
+            </li>
+          `).join("") || `<li><div class="event-meta">No events yet.</div></li>`}
+        </ul>
+
+        <div class="section-title">Add event</div>
+        <label>Event type</label>
+        <select id="event-type">
+          ${Object.entries(EVENT_LABELS).map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}
+        </select>
+
+        <label>Event date</label>
+        <input id="event-date" type="date" value="${new Date().toISOString().slice(0, 10)}">
+
+        <label>Title (optional)</label>
+        <input id="event-title" type="text" placeholder="Recruiter phone screen">
+
+        <label>Questions asked</label>
+        <textarea id="event-questions" placeholder="What technical questions came up?"></textarea>
+
+        <label>Notes</label>
+        <textarea id="event-notes" placeholder="Outcome, next steps, contact person"></textarea>
+
+        <button id="add-event">Add event</button>
+
+        <div class="section-title">Job description</div>
+        <textarea readonly style="min-height:120px">${app.job_description}</textarea>
+      `;
+
+      document.getElementById("save-application").onclick = async () => {
+        await api(`/api/applications/${app.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            applied_at: document.getElementById("field-applied-at").value,
+            company: document.getElementById("field-company").value,
+            job_title: document.getElementById("field-title").value,
+            status: document.getElementById("field-status").value,
+            notes: document.getElementById("field-notes").value,
+          }),
+        });
+        await loadData();
+        selectApplication(app.id);
+      };
+
+      document.getElementById("add-event").onclick = async () => {
+        await api(`/api/applications/${app.id}/events`, {
+          method: "POST",
+          body: JSON.stringify({
+            event_type: document.getElementById("event-type").value,
+            event_date: document.getElementById("event-date").value,
+            title: document.getElementById("event-title").value || null,
+            questions_asked: document.getElementById("event-questions").value || null,
+            notes: document.getElementById("event-notes").value || null,
+          }),
+        });
+        await loadData();
+        selectApplication(app.id);
+      };
+
+      content.querySelectorAll(".delete-event").forEach(button => {
+        button.addEventListener("click", async (event) => {
+          event.stopPropagation();
+          await api(`/api/applications/${app.id}/events/${button.dataset.eventId}`, {
+            method: "DELETE",
+          });
+          await loadData();
+          selectApplication(app.id);
+        });
+      });
+    }
+
+    async function selectApplication(id) {
+      selectedId = id;
+      renderTable();
+      const app = await api(`/api/applications/${id}`);
+      renderDetail(app);
+    }
+
+    async function loadData() {
+      const [summary, apps] = await Promise.all([
+        api("/api/summary"),
+        api("/api/applications"),
+      ]);
+      applications = apps;
+      renderStats(summary);
+      renderPipeline(summary);
+      renderTable();
+
+      if (selectedId && applications.some(app => app.id === selectedId)) {
+        const app = await api(`/api/applications/${selectedId}`);
+        renderDetail(app);
+      }
+    }
+
+    loadData().catch(error => {
+      document.getElementById("applications-table").innerHTML =
+        `<div class="empty">Could not load tracker data. Is the server running?<br>${error.message}</div>`;
+    });
+  </script>
+</body>
+</html>

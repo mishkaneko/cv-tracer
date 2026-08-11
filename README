@@ -1,29 +1,34 @@
 # CV Tracer
 
-A local Python tool that uses Gemini AI to tailor your base resume against a job description. Outputs a single styled DOCX file to `output/tailored_cv.docx`.
+A local Python tool that uses Gemini AI to tailor your base resume against a job description, then tracks the job in a personal application dashboard.
 
 ## Features
 
 - **AI-powered tailoring:** Uses Google Gemini to align resume content with a target job description.
-- **DOCX export:** Generates one styled Word file, overwriting the previous result.
+- **DOCX export:** Generates one styled Word file at `output/tailored_cv.docx`.
 - **PDF export:** Optional manual command to convert the DOCX to PDF.
-- **Bookmarklet workflow:** Send a job page to your local server from the browser.
+- **Bookmarklet workflow:** Capture a job page, generate a CV, and save the application in one click.
+- **Application tracker:** Local dashboard for status, interviews, phone calls, and questions asked.
 
 ## Project Structure
 
 ```text
 cv-tracer/
-├── data/                       # Local input files (git-ignored)
+├── data/                       # Local input + tracker DB (git-ignored)
 │   ├── base_cv.txt
-│   └── target_jd.txt
+│   ├── target_jd.txt
+│   └── applications.db
 ├── output/                     # Generated files (git-ignored)
 │   └── tailored_cv.docx
 ├── prompts/
 │   └── system_instruction.py
+├── tracker/
+│   ├── db.py
+│   └── dashboard.html
 ├── docx_style.py
 ├── pdf_export.py
-├── main.py                     # CLI entry point
-├── server.py                   # Local FastAPI server for bookmarklet workflow
+├── main.py
+├── server.py
 ├── requirements.txt
 ├── .env.example
 └── README
@@ -67,47 +72,61 @@ brew install --cask libreoffice
 
 ### Method 1: CLI (local files)
 
-Place your base CV and target job description in `data/`, then run:
-
 ```bash
 python3 main.py
 ```
 
-Output is written to:
+Output: `output/tailored_cv.docx`
 
-```text
-output/tailored_cv.docx
-```
-
-### Method 2: Convert DOCX to PDF (manual)
-
-After generating the DOCX:
+### Method 2: Convert DOCX to PDF
 
 ```bash
 python3 main.py pdf
 ```
 
-Output is written to:
+Output: `output/tailored_cv.pdf`
 
-```text
-output/tailored_cv.pdf
-```
+### Method 3: Bookmarklet + tracker
 
-### Method 3: Bookmarklet (browser workflow)
-
-Start the server (binds to localhost only):
+Start the server:
 
 ```bash
 uvicorn server:app --reload --port 8000
 ```
 
-Create a browser bookmark with this URL. It shows a banner immediately when clicked, then replaces it when the CV is ready:
+Open the tracker dashboard:
 
 ```text
-javascript:(function(){const t=document.title,u=window.location.href,s=window.getSelection().toString(),j=s.length>50?s:document.body.innerText,b=document.createElement("div");b.id="cv-tracer-banner";b.textContent="CV Tracer: generating tailored CV...";b.style.cssText="position:fixed;top:0;left:0;right:0;background:#2563EB;color:#fff;padding:12px;text-align:center;z-index:2147483647;font:14px/1.4 sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.2)";document.body.appendChild(b);fetch("http://127.0.0.1:8000/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:t,url:u,text:j})}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Request failed");b.textContent="CV Tracer: saved to output/tailored_cv.docx";b.style.background="#15803D";setTimeout(()=>b.remove(),4000)}).catch(e=>{b.textContent="CV Tracer error: "+e.message;b.style.background="#B91C1C";setTimeout(()=>b.remove(),5000)});})();
+http://127.0.0.1:8000/tracker
 ```
 
-Each request overwrites `output/tailored_cv.docx`.
+Create a browser bookmark with this URL:
+
+```text
+javascript:(function(){const t=document.title,u=window.location.href,s=window.getSelection().toString(),j=s.length>50?s:document.body.innerText;let c="";const p=t.split("|").map(x=>x.trim());if(p.length>=2)c=p[1];else if(t.includes(" - "))c=t.split(" - ")[1].trim();const b=document.createElement("div");b.id="cv-tracer-banner";b.textContent="CV Tracer: generating tailored CV...";b.style.cssText="position:fixed;top:0;left:0;right:0;background:#2563EB;color:#fff;padding:12px;text-align:center;z-index:2147483647;font:14px/1.4 sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.2)";document.body.appendChild(b);fetch("http://127.0.0.1:8000/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:t,url:u,text:j,company:c||null})}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Request failed");b.textContent="CV Tracer: CV saved and job tracked. Open /tracker to review.";b.style.background="#15803D";setTimeout(()=>b.remove(),5000)}).catch(e=>{b.textContent="CV Tracer error: "+e.message;b.style.background="#B91C1C";setTimeout(()=>b.remove(),5000)});})();
+```
+
+Each bookmarklet click:
+
+1. Shows an immediate banner on the page
+2. Generates `output/tailored_cv.docx`
+3. Saves the job to `data/applications.db`
+
+Then use the dashboard to:
+
+- Update status (`Applied`, `Phone Screen`, `Interview`, `Offer`, `Rejected`, etc.)
+- Add timeline events such as phone calls and interviews
+- Record questions asked and follow-up notes
+
+## Tracker workflow
+
+```text
+Bookmarklet click
+    → Save job data (title, company, URL, description)
+    → Generate tailored CV
+    → Open http://127.0.0.1:8000/tracker
+    → Update status and add interview events manually
+```
 
 ## Environment Variables
 

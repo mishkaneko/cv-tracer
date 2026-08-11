@@ -1,7 +1,9 @@
+import os
 import re
 from docx import Document
 from docx.shared import Pt, Inches, RGBColor
 from docx.enum.text import WD_TAB_ALIGNMENT, WD_ALIGN_PARAGRAPH
+from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
 from docx.oxml import parse_xml, OxmlElement
 from docx.oxml.ns import qn
 
@@ -16,6 +18,9 @@ MUTED_COLOR = RGBColor(148, 163, 184)    # Light Slate (#94A3B8)
 FONT_FAMILY = 'Calibri'
 MARGIN_INCHES = 0.6
 RIGHT_MARGIN_POSITION = 7.3  # Page width (8.5") - (0.6" * 2)
+QR_CODE_PATH = os.path.join("data", "portfolio-qrcode.png")
+QR_CODE_WIDTH = Inches(0.78)
+QR_COLUMN_WIDTH = 1.15
 
 
 # --- Helper Abstractions ---
@@ -122,6 +127,158 @@ def add_pipe_delimiter(paragraph, spacing="   |   ", font_size=9.5):
     set_run_font(run_pipe, font_size=font_size, color=SECONDARY_COLOR, bold=True)
 
 
+def remove_table_borders(table):
+    """Remove visible borders for a clean header layout."""
+    tbl_pr = table._tbl.tblPr
+    if tbl_pr is None:
+        tbl_pr = OxmlElement("w:tblPr")
+        table._tbl.insert(0, tbl_pr)
+
+    tbl_borders = OxmlElement("w:tblBorders")
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        element = OxmlElement(f"w:{edge}")
+        element.set(qn("w:val"), "nil")
+        tbl_borders.append(element)
+    tbl_pr.append(tbl_borders)
+
+
+def set_table_full_width(table, width_inches: float = RIGHT_MARGIN_POSITION):
+    """Force the header table to span the same content width as body text."""
+    tbl_pr = table._tbl.tblPr
+    if tbl_pr is None:
+        tbl_pr = OxmlElement("w:tblPr")
+        table._tbl.insert(0, tbl_pr)
+
+    tbl_w = OxmlElement("w:tblW")
+    tbl_w.set(qn("w:w"), str(int(width_inches * 1440)))
+    tbl_w.set(qn("w:type"), "dxa")
+    tbl_pr.append(tbl_w)
+
+    tbl_layout = OxmlElement("w:tblLayout")
+    tbl_layout.set(qn("w:type"), "fixed")
+    tbl_pr.append(tbl_layout)
+
+
+def set_cell_margins(cell, top=0, left=0, bottom=0, right=0):
+    """Remove default Word cell padding so text aligns with body content."""
+    tc_pr = cell._tc.get_or_add_tcPr()
+    tc_mar = OxmlElement("w:tcMar")
+    for edge, value in (("top", top), ("left", left), ("bottom", bottom), ("right", right)):
+        node = OxmlElement(f"w:{edge}")
+        node.set(qn("w:w"), str(value))
+        node.set(qn("w:type"), "dxa")
+        tc_mar.append(node)
+    tc_pr.append(tc_mar)
+
+
+def set_cell_width(cell, width_inches: float):
+    """Set an explicit cell width in inches."""
+    tc_pr = cell._tc.get_or_add_tcPr()
+    tc_w = OxmlElement("w:tcW")
+    tc_w.set(qn("w:w"), str(int(width_inches * 1440)))
+    tc_w.set(qn("w:type"), "dxa")
+    tc_pr.append(tc_w)
+    cell.width = Inches(width_inches)
+
+
+def split_contact_items(contact_line: str) -> tuple[list[str], list[str]]:
+    """Split contact details so portfolio URLs can sit on their own line."""
+    items = [item.strip() for item in contact_line.split("|") if item.strip()]
+    primary = []
+    secondary = []
+    for item in items:
+        if re.search(r"https?://", item):
+            secondary.append(item)
+        else:
+            primary.append(item)
+    return primary, secondary
+
+
+def add_contact_items(
+    paragraph,
+    items: list[str],
+    font_size: float = 9.5,
+    trailing_pipe: bool = False,
+) -> None:
+    """Render a list of contact items separated by pipes."""
+    for idx, item in enumerate(items):
+        add_formatted_text(paragraph, item, font_size=font_size)
+        if idx < len(items) - 1:
+            add_pipe_delimiter(paragraph, font_size=font_size)
+
+    if trailing_pipe and items:
+        add_pipe_delimiter(paragraph, font_size=font_size)
+
+
+def add_contact_line(paragraph, contact_line, font_size=9.5):
+    """Render the pipe-separated contact row."""
+    items = [item.strip() for item in contact_line.split("|") if item.strip()]
+    add_contact_items(paragraph, items, font_size=font_size)
+
+
+def add_header_with_qrcode(doc, name: str, contact_line: str, qr_path: str = QR_CODE_PATH):
+    """Build a professional header with name/contact left and portfolio QR right."""
+    content_width = RIGHT_MARGIN_POSITION
+    text_column_width = content_width - QR_COLUMN_WIDTH
+
+    table = doc.add_table(rows=1, cols=2)
+    table.alignment = WD_TABLE_ALIGNMENT.LEFT
+    table.autofit = False
+    remove_table_borders(table)
+    set_table_full_width(table, content_width)
+
+    left_cell = table.rows[0].cells[0]
+    right_cell = table.rows[0].cells[1]
+    set_cell_width(left_cell, text_column_width)
+    set_cell_width(right_cell, QR_COLUMN_WIDTH)
+    set_cell_margins(left_cell)
+    # Small right inset keeps the QR fully inside the printable margin.
+    set_cell_margins(right_cell, right=60)
+    left_cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
+    right_cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
+
+    name_paragraph = left_cell.paragraphs[0]
+    name_paragraph.paragraph_format.space_before = Pt(0)
+    name_paragraph.paragraph_format.space_after = Pt(2)
+    set_run_font(name_paragraph.add_run(name), font_size=22, color=PRIMARY_COLOR, bold=True)
+
+    contact_paragraph = left_cell.add_paragraph()
+    contact_paragraph.paragraph_format.space_before = Pt(0)
+    contact_paragraph.paragraph_format.space_after = Pt(0 if contact_line else 8)
+
+    primary_items, portfolio_items = split_contact_items(contact_line)
+    if primary_items:
+        add_contact_items(
+            contact_paragraph,
+            primary_items,
+            trailing_pipe=bool(portfolio_items),
+        )
+
+    if portfolio_items:
+        portfolio_paragraph = left_cell.add_paragraph()
+        portfolio_paragraph.paragraph_format.space_before = Pt(1)
+        portfolio_paragraph.paragraph_format.space_after = Pt(8)
+        add_contact_items(portfolio_paragraph, portfolio_items)
+    else:
+        contact_paragraph.paragraph_format.space_after = Pt(8)
+
+    if os.path.exists(qr_path):
+        qr_paragraph = right_cell.paragraphs[0]
+        qr_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        qr_paragraph.paragraph_format.space_before = Pt(0)
+        qr_paragraph.paragraph_format.space_after = Pt(4)
+        qr_paragraph.add_run().add_picture(qr_path, width=QR_CODE_WIDTH)
+    else:
+        fallback_paragraph = right_cell.paragraphs[0]
+        fallback_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        set_run_font(
+            fallback_paragraph.add_run("Portfolio QR unavailable"),
+            font_size=8,
+            color=MUTED_COLOR,
+            italic=True,
+        )
+
+
 # --- Main Document Builder ---
 
 def build_styled_docx(markdown_text: str, output_docx_filename="tailored_cv.docx"):
@@ -141,17 +298,34 @@ def build_styled_docx(markdown_text: str, output_docx_filename="tailored_cv.docx
 
     lines = markdown_text.split('\n')
     current_section = ""
+    pending_name = None
+    header_built = False
 
     for line in lines:
         line_str = line.strip()
         if not line_str:
             continue
 
-        # Header 1: Candidate Name
+        # Header 1: Candidate Name (paired with contact line below)
         if line_str.startswith('# '):
-            p = doc.add_paragraph()
-            p.paragraph_format.space_before, p.paragraph_format.space_after = Pt(0), Pt(2)
-            set_run_font(p.add_run(line_str[2:].strip()), font_size=22, color=PRIMARY_COLOR, bold=True)
+            pending_name = line_str[2:].strip()
+            continue
+
+        if (
+            pending_name
+            and not header_built
+            and current_section == ""
+            and "|" in line_str
+        ):
+            add_header_with_qrcode(doc, pending_name, line_str)
+            pending_name = None
+            header_built = True
+            continue
+
+        if pending_name and not header_built:
+            add_header_with_qrcode(doc, pending_name, "")
+            pending_name = None
+            header_built = True
 
         # Header 2: Section Titles
         elif line_str.startswith('## '):
@@ -227,14 +401,10 @@ def build_styled_docx(markdown_text: str, output_docx_filename="tailored_cv.docx
         else:
             p = doc.add_paragraph()
 
-            # Header Contact Line
-            if current_section == "" and '|' in line_str:
+            # Header Contact Line (fallback if not already rendered with QR header)
+            if current_section == "" and '|' in line_str and not header_built:
                 p.paragraph_format.space_before, p.paragraph_format.space_after = Pt(0), Pt(8)
-                items = line_str.split('|')
-                for idx, item in enumerate(items):
-                    add_formatted_text(p, item.strip(), font_size=9.5)
-                    if idx < len(items) - 1:
-                        add_pipe_delimiter(p)
+                add_contact_line(p, line_str)
 
             # Languages Section
             elif "LANGUAGES" in current_section:
@@ -274,6 +444,9 @@ def build_styled_docx(markdown_text: str, output_docx_filename="tailored_cv.docx
                 p.paragraph_format.line_spacing = 1.15
                 p.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
                 add_formatted_text(p, line_str)
+
+    if pending_name and not header_built:
+        add_header_with_qrcode(doc, pending_name, "")
 
     doc.save(output_docx_filename)
     print(f"Styling completed.")
