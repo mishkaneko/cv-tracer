@@ -1,0 +1,18 @@
+# Virtual Environment
+venv/
+.venv/
+
+# Environment variables / Secrets
+.env
+
+# Python Cache
+__pycache__/
+*.pyc
+
+# Local Input/Output Data
+output/
+data/
+*.md
+*.docx
+!README
+.env

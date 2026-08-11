@@ -1,0 +1,116 @@
+# CV Tracer
+
+A local Python tool that uses Gemini AI to tailor your base resume against a job description. Outputs a single styled DOCX file to `output/tailored_cv.docx`.
+
+## Features
+
+- **AI-powered tailoring:** Uses Google Gemini to align resume content with a target job description.
+- **DOCX export:** Generates one styled Word file, overwriting the previous result.
+- **PDF export:** Optional manual command to convert the DOCX to PDF.
+- **Bookmarklet workflow:** Send a job page to your local server from the browser.
+
+## Project Structure
+
+```text
+cv-tracer/
+├── data/                       # Local input files (git-ignored)
+│   ├── base_cv.txt
+│   └── target_jd.txt
+├── output/                     # Generated files (git-ignored)
+│   └── tailored_cv.docx
+├── prompts/
+│   └── system_instruction.py
+├── docx_style.py
+├── pdf_export.py
+├── main.py                     # CLI entry point
+├── server.py                   # Local FastAPI server for bookmarklet workflow
+├── requirements.txt
+├── .env.example
+└── README
+```
+
+## Setup
+
+1. Create and activate a virtual environment:
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+```
+
+2. Install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+3. Copy the example env file and add your Gemini API key:
+
+```bash
+cp .env.example .env
+```
+
+4. Add your source files locally (these stay out of git):
+
+```text
+data/base_cv.txt
+data/target_jd.txt
+```
+
+5. For PDF export, install LibreOffice:
+
+```bash
+brew install --cask libreoffice
+```
+
+## Usage
+
+### Method 1: CLI (local files)
+
+Place your base CV and target job description in `data/`, then run:
+
+```bash
+python3 main.py
+```
+
+Output is written to:
+
+```text
+output/tailored_cv.docx
+```
+
+### Method 2: Convert DOCX to PDF (manual)
+
+After generating the DOCX:
+
+```bash
+python3 main.py pdf
+```
+
+Output is written to:
+
+```text
+output/tailored_cv.pdf
+```
+
+### Method 3: Bookmarklet (browser workflow)
+
+Start the server (binds to localhost only):
+
+```bash
+uvicorn server:app --reload --port 8000
+```
+
+Create a browser bookmark with this URL. It shows a banner immediately when clicked, then replaces it when the CV is ready:
+
+```text
+javascript:(function(){const t=document.title,u=window.location.href,s=window.getSelection().toString(),j=s.length>50?s:document.body.innerText,b=document.createElement("div");b.id="cv-tracer-banner";b.textContent="CV Tracer: generating tailored CV...";b.style.cssText="position:fixed;top:0;left:0;right:0;background:#2563EB;color:#fff;padding:12px;text-align:center;z-index:2147483647;font:14px/1.4 sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.2)";document.body.appendChild(b);fetch("http://127.0.0.1:8000/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:t,url:u,text:j})}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Request failed");b.textContent="CV Tracer: saved to output/tailored_cv.docx";b.style.background="#15803D";setTimeout(()=>b.remove(),4000)}).catch(e=>{b.textContent="CV Tracer error: "+e.message;b.style.background="#B91C1C";setTimeout(()=>b.remove(),5000)});})();
+```
+
+Each request overwrites `output/tailored_cv.docx`.
+
+## Environment Variables
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `GOOGLE_API_KEY` | Yes | Google Gemini API key |
