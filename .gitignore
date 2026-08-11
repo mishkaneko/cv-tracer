@@ -9,10 +9,12 @@ venv/
 __pycache__/
 *.pyc
 
+# macOS
+.DS_Store
+
 # Local Input/Output Data
 output/
 data/
 *.md
 *.docx
 !README
-.env
