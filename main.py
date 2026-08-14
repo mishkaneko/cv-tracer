@@ -1,7 +1,10 @@
 import argparse
 import os
+import platform
 import re
+import subprocess
 import time
+from shutil import which
 
 from dotenv import load_dotenv
 from google import genai
@@ -80,6 +83,7 @@ def export_tailored_cv(markdown_result: str, output_dir: str = OUTPUT_DIR) -> st
     """Build DOCX from tailored markdown. Overwrites output/tailored_cv.docx."""
     clear_output_dir(output_dir)
     build_styled_docx(markdown_result, DOCX_PATH)
+    open_in_libreoffice(DOCX_PATH)
     return DOCX_PATH
 
 
@@ -96,6 +100,30 @@ def process_and_export_cv(
 
     markdown_result = tailor_resume(base_cv, target_jd)
     return export_tailored_cv(markdown_result)
+
+
+def open_in_libreoffice(file_path: str) -> None:
+    """Opens the specified DOCX file in LibreOffice cross-platform."""
+    abs_path = os.path.abspath(file_path)
+    system_name = platform.system()
+
+    try:
+        if system_name == "Darwin":
+            soffice = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
+            if os.path.exists(soffice):
+                subprocess.Popen([soffice, abs_path])
+            else:
+                subprocess.Popen(["open", "-a", "LibreOffice", abs_path])
+        elif system_name == "Linux":
+            subprocess.Popen([which("soffice") or which("libreoffice") or "libreoffice", abs_path])
+        elif system_name == "Windows":
+            subprocess.Popen(["soffice", abs_path], shell=True)
+        else:
+            raise RuntimeError(f"Unsupported platform: {system_name}")
+
+        print(f"Opening '{abs_path}' in LibreOffice...")
+    except Exception as e:
+        print(f"Failed to open LibreOffice automatically: {e}")
 
 
 def generate_from_files() -> str:

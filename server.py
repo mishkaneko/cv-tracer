@@ -21,7 +21,9 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 
-DASHBOARD_PATH = Path(__file__).parent / "tracker" / "dashboard.html"
+TRACKER_DIR = Path(__file__).parent / "tracker"
+DASHBOARD_PATH = TRACKER_DIR / "dashboard.html"
+FAVICON_PATH = TRACKER_DIR / "favicon.svg"
 
 
 class JobData(BaseModel):
@@ -29,6 +31,7 @@ class JobData(BaseModel):
     url: str
     text: str
     company: str | None = None
+    platform: str | None = None
 
 
 class GenerateResponse(BaseModel):
@@ -44,10 +47,19 @@ class ApplicationUpdate(BaseModel):
     company: str | None = None
     job_url: str | None = None
     job_description: str | None = None
+    platform: Literal[
+        "JobsDB",
+        "LinkedIn",
+        "Indeed",
+        "CTGoodJobs",
+        "Company Website",
+        "Agent",
+        "Referral",
+        "Other",
+    ] | None = None
     status: Literal[
         "saved",
         "applied",
-        "phone_screen",
         "interview",
         "offer",
         "rejected",
@@ -59,7 +71,6 @@ class ApplicationUpdate(BaseModel):
 class EventCreate(BaseModel):
     event_type: Literal[
         "application_sent",
-        "phone_call",
         "interview",
         "email",
         "rejection",
@@ -87,9 +98,20 @@ def tracker_page() -> FileResponse:
     return FileResponse(DASHBOARD_PATH)
 
 
+@app.get("/favicon.ico")
+@app.get("/favicon.svg")
+def favicon() -> FileResponse:
+    return FileResponse(FAVICON_PATH, media_type="image/svg+xml")
+
+
 @app.get("/api/summary")
 def get_summary() -> dict:
     return db.get_summary()
+
+
+@app.get("/api/upcoming")
+def get_upcoming() -> list[dict]:
+    return db.list_upcoming_events()
 
 
 @app.get("/api/applications")
@@ -116,6 +138,15 @@ def patch_application(application_id: str, payload: ApplicationUpdate) -> dict:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/applications/{application_id}")
+def remove_application(application_id: str) -> dict[str, str]:
+    try:
+        db.delete_application(application_id)
+        return {"status": "deleted"}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @app.post("/api/applications/{application_id}/events")
@@ -151,6 +182,7 @@ async def generate_cv(data: JobData) -> GenerateResponse:
             job_url=data.url,
             job_description=data.text,
             company=data.company,
+            platform=data.platform,
             status="applied",
             docx_generated=True,
         )

@@ -1,9 +1,8 @@
 import os
 import re
 from docx import Document
-from docx.shared import Pt, Inches, RGBColor
+from docx.shared import Pt, Inches, Mm, RGBColor
 from docx.enum.text import WD_TAB_ALIGNMENT, WD_ALIGN_PARAGRAPH
-from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
 from docx.oxml import parse_xml, OxmlElement
 from docx.oxml.ns import qn
 
@@ -16,11 +15,17 @@ DATE_COLOR = RGBColor(100, 116, 139)     # Soft Muted Gray (#64748B)
 MUTED_COLOR = RGBColor(148, 163, 184)    # Light Slate (#94A3B8)
 
 FONT_FAMILY = 'Calibri'
+# A4 page (210mm x 297mm)
+PAGE_WIDTH = Mm(210)
+PAGE_HEIGHT = Mm(297)
+PAGE_WIDTH_INCHES = 210 / 25.4
 MARGIN_INCHES = 0.6
-RIGHT_MARGIN_POSITION = 7.3  # Page width (8.5") - (0.6" * 2)
+# Usable content width for tables and right-aligned tab stops
+RIGHT_MARGIN_POSITION = PAGE_WIDTH_INCHES - (MARGIN_INCHES * 2)
 QR_CODE_PATH = os.path.join("data", "portfolio-qrcode.png")
-QR_CODE_WIDTH = Inches(0.78)
-QR_COLUMN_WIDTH = 1.15
+QR_CODE_WIDTH = Inches(0.85)
+QR_TEXT_GAP = Inches(0.12)  # space reserved between contact text and QR
+
 
 
 # --- Helper Abstractions ---
@@ -127,67 +132,14 @@ def add_pipe_delimiter(paragraph, spacing="   |   ", font_size=9.5):
     set_run_font(run_pipe, font_size=font_size, color=SECONDARY_COLOR, bold=True)
 
 
-def remove_table_borders(table):
-    """Remove visible borders for a clean header layout."""
-    tbl_pr = table._tbl.tblPr
-    if tbl_pr is None:
-        tbl_pr = OxmlElement("w:tblPr")
-        table._tbl.insert(0, tbl_pr)
-
-    tbl_borders = OxmlElement("w:tblBorders")
-    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
-        element = OxmlElement(f"w:{edge}")
-        element.set(qn("w:val"), "nil")
-        tbl_borders.append(element)
-    tbl_pr.append(tbl_borders)
-
-
-def set_table_full_width(table, width_inches: float = RIGHT_MARGIN_POSITION):
-    """Force the header table to span the same content width as body text."""
-    tbl_pr = table._tbl.tblPr
-    if tbl_pr is None:
-        tbl_pr = OxmlElement("w:tblPr")
-        table._tbl.insert(0, tbl_pr)
-
-    tbl_w = OxmlElement("w:tblW")
-    tbl_w.set(qn("w:w"), str(int(width_inches * 1440)))
-    tbl_w.set(qn("w:type"), "dxa")
-    tbl_pr.append(tbl_w)
-
-    tbl_layout = OxmlElement("w:tblLayout")
-    tbl_layout.set(qn("w:type"), "fixed")
-    tbl_pr.append(tbl_layout)
-
-
-def set_cell_margins(cell, top=0, left=0, bottom=0, right=0):
-    """Remove default Word cell padding so text aligns with body content."""
-    tc_pr = cell._tc.get_or_add_tcPr()
-    tc_mar = OxmlElement("w:tcMar")
-    for edge, value in (("top", top), ("left", left), ("bottom", bottom), ("right", right)):
-        node = OxmlElement(f"w:{edge}")
-        node.set(qn("w:w"), str(value))
-        node.set(qn("w:type"), "dxa")
-        tc_mar.append(node)
-    tc_pr.append(tc_mar)
-
-
-def set_cell_width(cell, width_inches: float):
-    """Set an explicit cell width in inches."""
-    tc_pr = cell._tc.get_or_add_tcPr()
-    tc_w = OxmlElement("w:tcW")
-    tc_w.set(qn("w:w"), str(int(width_inches * 1440)))
-    tc_w.set(qn("w:type"), "dxa")
-    tc_pr.append(tc_w)
-    cell.width = Inches(width_inches)
-
-
 def split_contact_items(contact_line: str) -> tuple[list[str], list[str]]:
-    """Split contact details so portfolio URLs can sit on their own line."""
-    items = [item.strip() for item in contact_line.split("|") if item.strip()]
+    """Split contact details so the portfolio URL sits on its own line."""
+    cleaned = contact_line.strip().strip("|").strip()
+    items = [item.strip().strip("|").strip() for item in cleaned.split("|") if item.strip()]
     primary = []
     secondary = []
     for item in items:
-        if re.search(r"https?://", item):
+        if re.search(r"https?://|portfolio\.surge\.sh", item, re.IGNORECASE):
             secondary.append(item)
         else:
             primary.append(item)
@@ -200,7 +152,7 @@ def add_contact_items(
     font_size: float = 9.5,
     trailing_pipe: bool = False,
 ) -> None:
-    """Render a list of contact items separated by pipes."""
+    """Render contact items separated by pipes. Optionally end with a trailing pipe."""
     for idx, item in enumerate(items):
         add_formatted_text(paragraph, item, font_size=font_size)
         if idx < len(items) - 1:
@@ -212,42 +164,77 @@ def add_contact_items(
 
 def add_contact_line(paragraph, contact_line, font_size=9.5):
     """Render the pipe-separated contact row."""
-    items = [item.strip() for item in contact_line.split("|") if item.strip()]
+    items = [item.strip().strip("|").strip() for item in contact_line.split("|") if item.strip()]
     add_contact_items(paragraph, items, font_size=font_size)
 
 
+def add_floating_right_picture(paragraph, image_path: str, width) -> None:
+    """Insert a picture floated to the right margin (LibreOffice + Word)."""
+    run = paragraph.add_run()
+    inline_shape = run.add_picture(image_path, width=width)
+    inline = inline_shape._inline
+    drawing = inline.getparent()
+
+    cx = inline.extent.cx
+    cy = inline.extent.cy
+    doc_pr = inline.docPr
+    graphic = inline.graphic
+
+    # wrapSquare + align right keeps contact text on the left and QR flush right.
+    anchor = parse_xml(
+        f'<wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
+        f'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        f'simplePos="0" relativeHeight="251658240" behindDoc="0" locked="0" '
+        f'layoutInCell="1" allowOverlap="0" '
+        f'distT="0" distB="{int(QR_TEXT_GAP)}" '
+        f'distL="{int(QR_TEXT_GAP)}" distR="0">'
+        f'<wp:simplePos x="0" y="0"/>'
+        f'<wp:positionH relativeFrom="margin"><wp:align>right</wp:align></wp:positionH>'
+        f'<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>'
+        f'<wp:extent cx="{cx}" cy="{cy}"/>'
+        f'<wp:effectExtent l="0" t="0" r="0" b="0"/>'
+        f'<wp:wrapSquare wrapText="left"/>'
+        f'<wp:docPr id="{doc_pr.id}" name="{doc_pr.name or "QR"}"/>'
+        f'<wp:cNvGraphicFramePr>'
+        f'<a:graphicFrameLocks noChangeAspect="1"/>'
+        f'</wp:cNvGraphicFramePr>'
+        f'</wp:anchor>'
+    )
+    anchor.append(graphic)
+    drawing.replace(inline, anchor)
+
+
 def add_header_with_qrcode(doc, name: str, contact_line: str, qr_path: str = QR_CODE_PATH):
-    """Build a professional header with name/contact left and portfolio QR right."""
-    content_width = RIGHT_MARGIN_POSITION
-    text_column_width = content_width - QR_COLUMN_WIDTH
+    """
+    Full-width header text with a floating QR at the top-right.
 
-    table = doc.add_table(rows=1, cols=2)
-    table.alignment = WD_TABLE_ALIGNMENT.LEFT
-    table.autofit = False
-    remove_table_borders(table)
-    set_table_full_width(table, content_width)
-
-    left_cell = table.rows[0].cells[0]
-    right_cell = table.rows[0].cells[1]
-    set_cell_width(left_cell, text_column_width)
-    set_cell_width(right_cell, QR_COLUMN_WIDTH)
-    set_cell_margins(left_cell)
-    # Small right inset keeps the QR fully inside the printable margin.
-    set_cell_margins(right_cell, right=60)
-    left_cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
-    right_cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
-
-    name_paragraph = left_cell.paragraphs[0]
+    Avoids a 2-column table so LibreOffice cannot squeeze/wrap the contact line.
+    Uses data/portfolio-qrcode.png as-is (no cropping).
+    """
+    name_paragraph = doc.add_paragraph()
     name_paragraph.paragraph_format.space_before = Pt(0)
     name_paragraph.paragraph_format.space_after = Pt(2)
-    set_run_font(name_paragraph.add_run(name), font_size=22, color=PRIMARY_COLOR, bold=True)
+    # Reserve room so name/contact never collide with the floated QR.
+    name_paragraph.paragraph_format.right_indent = QR_CODE_WIDTH + QR_TEXT_GAP
 
-    contact_paragraph = left_cell.add_paragraph()
-    contact_paragraph.paragraph_format.space_before = Pt(0)
-    contact_paragraph.paragraph_format.space_after = Pt(0 if contact_line else 8)
+    if os.path.exists(qr_path):
+        add_floating_right_picture(name_paragraph, qr_path, QR_CODE_WIDTH)
+
+    set_run_font(
+        name_paragraph.add_run(name),
+        font_size=22,
+        color=PRIMARY_COLOR,
+        bold=True,
+    )
 
     primary_items, portfolio_items = split_contact_items(contact_line)
+
     if primary_items:
+        contact_paragraph = doc.add_paragraph()
+        contact_paragraph.paragraph_format.space_before = Pt(0)
+        contact_paragraph.paragraph_format.space_after = Pt(0 if portfolio_items else 6)
+        contact_paragraph.paragraph_format.right_indent = QR_CODE_WIDTH + QR_TEXT_GAP
+        # Trailing pipe after github when the portfolio URL follows on line 2.
         add_contact_items(
             contact_paragraph,
             primary_items,
@@ -255,24 +242,16 @@ def add_header_with_qrcode(doc, name: str, contact_line: str, qr_path: str = QR_
         )
 
     if portfolio_items:
-        portfolio_paragraph = left_cell.add_paragraph()
-        portfolio_paragraph.paragraph_format.space_before = Pt(1)
-        portfolio_paragraph.paragraph_format.space_after = Pt(8)
+        portfolio_paragraph = doc.add_paragraph()
+        portfolio_paragraph.paragraph_format.space_before = Pt(0)
+        portfolio_paragraph.paragraph_format.space_after = Pt(6)
+        portfolio_paragraph.paragraph_format.right_indent = QR_CODE_WIDTH + QR_TEXT_GAP
         add_contact_items(portfolio_paragraph, portfolio_items)
-    else:
-        contact_paragraph.paragraph_format.space_after = Pt(8)
-
-    if os.path.exists(qr_path):
-        qr_paragraph = right_cell.paragraphs[0]
-        qr_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        qr_paragraph.paragraph_format.space_before = Pt(0)
-        qr_paragraph.paragraph_format.space_after = Pt(4)
-        qr_paragraph.add_run().add_picture(qr_path, width=QR_CODE_WIDTH)
-    else:
-        fallback_paragraph = right_cell.paragraphs[0]
-        fallback_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    elif not os.path.exists(qr_path):
+        fallback = doc.add_paragraph()
+        fallback.paragraph_format.space_after = Pt(6)
         set_run_font(
-            fallback_paragraph.add_run("Portfolio QR unavailable"),
+            fallback.add_run("Portfolio QR unavailable"),
             font_size=8,
             color=MUTED_COLOR,
             italic=True,
@@ -284,8 +263,10 @@ def add_header_with_qrcode(doc, name: str, contact_line: str, qr_path: str = QR_
 def build_styled_docx(markdown_text: str, output_docx_filename="tailored_cv.docx"):
     doc = Document()
 
-    # 1. Page Setup
+    # 1. Page Setup — A4
     for section in doc.sections:
+        section.page_width = PAGE_WIDTH
+        section.page_height = PAGE_HEIGHT
         section.top_margin = Inches(MARGIN_INCHES)
         section.bottom_margin = Inches(MARGIN_INCHES)
         section.left_margin = Inches(MARGIN_INCHES)
@@ -300,8 +281,21 @@ def build_styled_docx(markdown_text: str, output_docx_filename="tailored_cv.docx
     current_section = ""
     pending_name = None
     header_built = False
+    skip_until_index = -1
 
-    for line in lines:
+    def is_portfolio_url_line(text: str) -> bool:
+        return bool(
+            re.fullmatch(
+                r"(https?://\S+|www\.\S+|[\w.-]*portfolio\.surge\.sh\S*)",
+                text.strip(),
+                flags=re.IGNORECASE,
+            )
+        )
+
+    for index, line in enumerate(lines):
+        if index <= skip_until_index:
+            continue
+
         line_str = line.strip()
         if not line_str:
             continue
@@ -315,9 +309,24 @@ def build_styled_docx(markdown_text: str, output_docx_filename="tailored_cv.docx
             pending_name
             and not header_built
             and current_section == ""
-            and "|" in line_str
+            and ("|" in line_str or is_portfolio_url_line(line_str))
         ):
-            add_header_with_qrcode(doc, pending_name, line_str)
+            contact_line = line_str.rstrip().rstrip("|").strip()
+            # Merge a following portfolio URL line so we don't need a trailing "|"
+            # after github, and so the URL doesn't become a 3rd body line.
+            look_ahead = index + 1
+            while look_ahead < len(lines):
+                next_line = lines[look_ahead].strip()
+                if not next_line:
+                    look_ahead += 1
+                    continue
+                if is_portfolio_url_line(next_line):
+                    if next_line not in contact_line:
+                        contact_line = f"{contact_line} | {next_line}" if contact_line else next_line
+                    skip_until_index = look_ahead
+                break
+
+            add_header_with_qrcode(doc, pending_name, contact_line)
             pending_name = None
             header_built = True
             continue
@@ -326,6 +335,15 @@ def build_styled_docx(markdown_text: str, output_docx_filename="tailored_cv.docx
             add_header_with_qrcode(doc, pending_name, "")
             pending_name = None
             header_built = True
+
+        # If a portfolio URL somehow appears after the header was built without it,
+        # ignore it rather than rendering a stray third contact line.
+        if (
+            header_built
+            and current_section == ""
+            and is_portfolio_url_line(line_str)
+        ):
+            continue
 
         # Header 2: Section Titles
         elif line_str.startswith('## '):
